@@ -29,7 +29,8 @@ internal static class LandingPage
                 </section>
                 """ : string.Empty;
 
-        var healthRows = detailed ? $$"""
+        // Health endpoints are local-only behind the reverse proxy, so the links are shown in Development only.
+        var healthRows = detailed && string.Equals(environment, "Development", StringComparison.OrdinalIgnoreCase) ? $$"""
                   <a class="row" href="{{basePathHtml}}/health/live"><span class="tag get">GET</span><code>/health/live</code><span class="d">Liveness: is the process up?</span><span class="go">Open &rarr;</span></a>
                   <a class="row" href="{{basePathHtml}}/health/ready"><span class="tag get">GET</span><code>/health/ready</code><span class="d">Readiness: are dependencies healthy?</span><span class="go">Open &rarr;</span></a>
                 """ : string.Empty;
@@ -44,10 +45,17 @@ internal static class LandingPage
             : "McpHub &middot; Model Context Protocol gateway";
 
         var statusScript = detailed ? $$"""
-                fetch(base + "/health/ready").then(r => r.text()).then(t => {
-                  const ok = t.trim() === "Healthy";
-                  document.getElementById("dot").className = "dot " + (ok ? "ok" : "bad");
-                  document.getElementById("status").textContent = ok ? "Healthy" : t.trim() || "Unhealthy";
+                const setStatus = (cls, text) => {
+                  document.getElementById("dot").className = "dot " + cls;
+                  document.getElementById("status").textContent = text;
+                };
+                fetch(base + "/health/ready").then(async r => {
+                  // 401/403: the reverse proxy keeps health details private. The page itself was served, so the service is up.
+                  if (r.status === 401 || r.status === 403) { setStatus("ok", "Online"); return; }
+                  if (!r.ok) { setStatus("bad", "Degraded"); return; }
+                  const t = (await r.text()).trim();
+                  if (t === "Healthy") setStatus("ok", "Healthy");
+                  else setStatus("bad", t.length > 0 && t.length <= 24 && !t.includes("<") ? t : "Degraded");
                 }).catch(() => {
                   document.getElementById("dot").className = "dot bad";
                   document.getElementById("status").textContent = "Unreachable";
